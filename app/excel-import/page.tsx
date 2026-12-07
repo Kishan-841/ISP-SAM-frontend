@@ -158,7 +158,7 @@ const MODES: Array<{
   },
   {
     id: 'enrich',
-    label: 'Update zone, city & industry',
+    label: 'Edit customer details',
     hint: 'Existing customers only \u2014 never creates one',
     icon: MapPin,
   },

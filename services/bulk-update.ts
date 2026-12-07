@@ -1,7 +1,27 @@
 import { env } from '../lib/env';
 
-/** The only three fields the bulk update is allowed to touch. */
-export type BulkUpdateField = 'circle' | 'city' | 'industryType';
+/**
+ * The descriptive fields the bulk edit may write. Mirrors EDITABLE_FIELDS in
+ * the backend's bulk-update.service.ts — add a field there and here together.
+ */
+export type BulkUpdateField =
+  | 'clientName'
+  | 'companyName'
+  | 'customerCode'
+  | 'leadId'
+  | 'externalCrmId'
+  | 'email'
+  | 'mobileNumber'
+  | 'contactPersonName'
+  | 'address'
+  | 'city'
+  | 'circle'
+  | 'industryType'
+  | 'gstNumber'
+  | 'currentPlan'
+  | 'accountManager'
+  | 'userName'
+  | 'ipDetails';
 
 export type FieldChange = {
   field: BulkUpdateField;
@@ -39,19 +59,40 @@ export type BulkUpdateSummary = {
   skipped: number;
   updatedAccounts: BulkUpdatePreview[];
   errors: BulkUpdateError[];
+  /**
+   * Headers in the sheet this upload will not write — governed columns
+   * (ARC, Status, Bandwidth, …) and ones it doesn't recognise. Surfaced so
+   * a re-uploaded export can't leave the operator thinking every column
+   * landed. May be absent when talking to an older backend.
+   */
+  ignoredColumns?: string[];
 };
 
 /** Human label for a changed field, for the result table. */
 export const FIELD_LABEL: Record<BulkUpdateField, string> = {
-  circle: 'Zone',
+  clientName: 'Customer Name',
+  companyName: 'Company',
+  customerCode: 'Customer Code',
+  leadId: 'Lead ID',
+  externalCrmId: 'CRM ID',
+  email: 'Email',
+  mobileNumber: 'Mobile',
+  contactPersonName: 'Contact Person',
+  address: 'Address',
   city: 'City',
-  industryType: 'Industry',
+  circle: 'Zone',
+  industryType: 'Industry / Sector',
+  gstNumber: 'GST No',
+  currentPlan: 'Current Plan',
+  accountManager: 'Account Manager',
+  userName: 'User Name',
+  ipDetails: 'IP Details',
 };
 
 /**
- * Enrich existing customers from a spreadsheet. Matches on circuit ID (or a
- * unique customer name) and can only update — it never creates a customer,
- * so an unknown row comes back as an error instead of a duplicate.
+ * Edit existing customers from a spreadsheet. Circuit ID is the key; every
+ * other recognised column is a field to set. It can only update — an
+ * unknown row comes back as an error, never as a new customer.
  */
 export async function bulkUpdateAccounts(file: File): Promise<BulkUpdateSummary> {
   const base = typeof window === 'undefined' ? env.internalApiBase : env.apiBase;

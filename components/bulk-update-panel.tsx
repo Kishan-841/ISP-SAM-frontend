@@ -7,6 +7,7 @@ import {
   ArrowRightLeft,
   CheckCircle2,
   Equal,
+  Info,
   MapPin,
   XCircle,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ import {
   FIELD_LABEL,
   type BulkUpdateError,
   type BulkUpdateErrorKind,
+  type BulkUpdateField,
   type BulkUpdatePreview,
   type BulkUpdateSummary,
 } from '../services/bulk-update';
@@ -37,7 +39,7 @@ const PREVIEW_LIMIT = 50;
 const ERROR_LIMIT = 50;
 
 /**
- * "Update zone, city & industry" mode of the Excel Import page.
+ * "Edit customer details" mode of the Excel Import page.
  *
  * Kept distinct from the create/update importer next to it because the two
  * behave very differently on a row that matches nothing: the importer adds a
@@ -85,7 +87,7 @@ export function BulkUpdatePanel() {
         <CardContent className="px-6 pt-6 pb-0 divide-y divide-gray-100">
           <FormSection
             title="Upload"
-            description="Fills in Zone, City and Industry on customers SAM already has. Nothing else on the customer is touched, and no new customer is ever created."
+            description="Circuit ID picks the customer; every other recognised column is a detail to set. Blank cells are left alone, and no new customer is ever created."
           >
             <div className="sm:col-span-2 flex flex-col gap-3">
               <ColumnGuide />
@@ -126,7 +128,7 @@ export function BulkUpdatePanel() {
 
 // ─── Column guide ─────────────────────────────────────────────────────
 
-const COLUMNS: Array<{ field: string; spellings: string[]; note: string }> = [
+const KEY_COLUMNS: Array<{ field: string; spellings: string[]; note: string }> = [
   {
     field: 'Circuit ID',
     spellings: ['Circuit ID', 'Circuit', 'Circuit No'],
@@ -135,12 +137,32 @@ const COLUMNS: Array<{ field: string; spellings: string[]; note: string }> = [
   {
     field: 'Customer Name',
     spellings: ['Customer Name', 'Client', 'Name'],
-    note: 'Fallback when there is no Circuit ID — only used when exactly one customer has that name.',
+    note: 'Fallback match when there is no Circuit ID — only when exactly one customer has that name. Otherwise it is edited like any other column.',
   },
-  { field: 'Zone', spellings: ['Zone', 'Circle', 'Region', 'Area'], note: 'Written to the zone used by Zones & Cities.' },
-  { field: 'City', spellings: ['City', 'Town'], note: 'The city within that zone.' },
-  { field: 'Industry', spellings: ['Industry', 'Industry Type', 'Sector', 'Vertical'], note: 'Free text — matching labels are grouped together.' },
 ];
+
+/** Everything else the upload can set. One row per field, kept short. */
+const EDITABLE_COLUMNS: Array<{ field: string; spellings: string[] }> = [
+  { field: 'Industry / Sector', spellings: ['Industry', 'Sector', 'Vertical', 'Business Type'] },
+  { field: 'Zone', spellings: ['Zone', 'Circle', 'Region', 'Area'] },
+  { field: 'City', spellings: ['City', 'Town'] },
+  { field: 'Company', spellings: ['Company', 'Organization'] },
+  { field: 'Customer Code', spellings: ['Customer Code', 'Cust Code', 'Code'] },
+  { field: 'Email', spellings: ['Email', 'Email ID'] },
+  { field: 'Mobile', spellings: ['Mobile', 'Phone', 'Contact Number'] },
+  { field: 'Contact Person', spellings: ['Contact Person', 'SPOC'] },
+  { field: 'Address', spellings: ['Address', 'Site Address'] },
+  { field: 'GST No', spellings: ['GST', 'GSTIN', 'GST Number'] },
+  { field: 'Current Plan', spellings: ['Plan', 'Package'] },
+  { field: 'Account Manager', spellings: ['Account Manager', 'AM'] },
+  { field: 'User Name', spellings: ['User Name', 'Login Name'] },
+  { field: 'IP Details', spellings: ['IP', 'IP Details', 'Assigned IPs'] },
+  { field: 'Lead ID', spellings: ['Lead ID', 'Lead'] },
+  { field: 'CRM ID', spellings: ['CRM ID', 'Customer ID'] },
+];
+
+/** Columns the upload deliberately will not write. */
+const GOVERNED_COLUMNS = ['ARC', 'Bandwidth', 'Status', 'Kitty', 'Onboarding Date', 'SAM'];
 
 function ColumnGuide() {
   return (
@@ -149,9 +171,10 @@ function ColumnGuide() {
         <p className="text-sm font-medium text-gray-900">Columns</p>
         <p className="text-xs text-gray-500 mt-0.5">
           Header spelling is matched loosely — case, spaces and underscores don&apos;t matter.
-          Leave a cell blank to keep the existing value.
+          Include only the columns you want to change; a blank cell keeps the existing value.
         </p>
       </div>
+
       <Table>
         <TableHeader>
           <TableRow>
@@ -161,26 +184,63 @@ function ColumnGuide() {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {COLUMNS.map((c) => (
+          {KEY_COLUMNS.map((c) => (
             <TableRow key={c.field}>
               <TableCell className="font-medium text-gray-900 align-top py-2">{c.field}</TableCell>
               <TableCell className="py-2">
-                <div className="flex flex-wrap gap-1.5">
-                  {c.spellings.map((s) => (
-                    <span
-                      key={s}
-                      className="inline-block px-2 py-0.5 rounded text-[12px] bg-gray-100 text-gray-700 font-mono"
-                    >
-                      {s}
-                    </span>
-                  ))}
-                </div>
+                <Spellings items={c.spellings} />
               </TableCell>
-              <TableCell className="text-gray-600 text-xs py-2 whitespace-normal">{c.note}</TableCell>
+              <TableCell className="text-gray-600 text-xs py-2 whitespace-normal">
+                {c.note}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
       </Table>
+
+      <div className="px-4 py-2.5 bg-gray-50 border-y border-gray-200">
+        <p className="text-xs font-medium text-gray-900">
+          Details you can set ({EDITABLE_COLUMNS.length})
+        </p>
+      </div>
+      <Table>
+        <TableBody>
+          {EDITABLE_COLUMNS.map((c) => (
+            <TableRow key={c.field}>
+              <TableCell className="font-medium text-gray-900 align-top py-1.5 w-40">
+                {c.field}
+              </TableCell>
+              <TableCell className="py-1.5">
+                <Spellings items={c.spellings} />
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+
+      <div className="px-4 py-3 bg-amber-50/60 border-t border-amber-200">
+        <p className="text-xs font-medium text-amber-900">Not changed by this upload</p>
+        <p className="text-xs text-amber-800 mt-1">
+          {GOVERNED_COLUMNS.join(', ')} — these drive the dashboards and the commercial-change
+          workflow, so they stay on their own screens. Leave them in the sheet if you like; they
+          are reported back as ignored, never written.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Spellings({ items }: { items: string[] }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {items.map((s) => (
+        <span
+          key={s}
+          className="inline-block px-2 py-0.5 rounded text-[12px] bg-gray-100 text-gray-700 font-mono"
+        >
+          {s}
+        </span>
+      ))}
     </div>
   );
 }
@@ -259,6 +319,10 @@ function ResultPanel({
         />
       </div>
 
+      {(result.ignoredColumns?.length ?? 0) > 0 && (
+        <IgnoredColumnsNotice columns={result.ignoredColumns!} />
+      )}
+
       {anyUpdated && <ChangeSection rows={result.updatedAccounts} total={result.updated} />}
       {anyErrors && <ErrorSection errors={result.errors} total={result.errors.length} />}
 
@@ -297,6 +361,31 @@ function ResultPanel({
   );
 }
 
+/**
+ * Columns the sheet carried but the upload did not write.
+ *
+ * Re-uploading a full customer export means ARC, Status and Kitty are in the
+ * file. Saying nothing would leave the operator believing those landed, and
+ * they would only find out from a dashboard that did not move.
+ */
+function IgnoredColumnsNotice({ columns }: { columns: string[] }) {
+  return (
+    <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3">
+      <Info className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-amber-900">
+          {columns.length} column{columns.length === 1 ? '' : 's'} in your file {columns.length === 1 ? 'was' : 'were'} not written
+        </p>
+        <p className="text-xs text-amber-800 mt-1">
+          {columns.join(', ')} — either a figure this upload never touches (ARC, Status, Bandwidth,
+          Kitty, Onboarding Date) or a column SAM doesn&apos;t recognise. Everything else on those
+          rows was applied as normal.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 /** What changed, old → new, so the operator can spot a bad column mapping. */
 function ChangeSection({ rows, total }: { rows: BulkUpdatePreview[]; total: number }) {
   const visible = rows.slice(0, PREVIEW_LIMIT);
@@ -312,6 +401,17 @@ function ChangeSection({ rows, total }: { rows: BulkUpdatePreview[]; total: numb
             Old value on the left, new on the right. Fields not listed were left as they were.
           </p>
         </div>
+
+        {/*
+         * Per-field tally, above the rows.
+         *
+         * Uploading a whole customer export writes back EVERY recognised
+         * column, not just the one you edited — so a stale sheet can revert
+         * details nobody meant to touch. Row-by-row diffs bury that; a count
+         * of "Customer Code: 50 rows" when you only meant to set the sector
+         * does not.
+         */}
+        <FieldTally rows={rows} />
         <div className="border border-gray-200 rounded-lg overflow-x-auto">
           <Table>
             <TableHeader>
@@ -351,6 +451,32 @@ function ChangeSection({ rows, total }: { rows: BulkUpdatePreview[]; total: numb
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+function FieldTally({ rows }: { rows: BulkUpdatePreview[] }) {
+  const counts = new Map<BulkUpdateField, number>();
+  for (const row of rows) {
+    for (const change of row.changes) {
+      counts.set(change.field, (counts.get(change.field) ?? 0) + 1);
+    }
+  }
+  const tally = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  if (tally.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 mb-3">
+      <span className="text-xs text-gray-500">Rows changed per field:</span>
+      {tally.map(([field, count]) => (
+        <span
+          key={field}
+          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-gray-100 text-xs"
+        >
+          <span className="text-gray-700">{FIELD_LABEL[field]}</span>
+          <span className="font-semibold tabular-nums text-gray-900">{count}</span>
+        </span>
+      ))}
+    </div>
   );
 }
 
