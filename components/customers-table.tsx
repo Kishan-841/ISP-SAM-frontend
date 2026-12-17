@@ -241,11 +241,12 @@ export function CustomersTable({
       // Sorts on the rank, not the word: "High, Low, Medium" is what
       // alphabetical order gives you, which is worse than useless here.
       key: 'riskRank',
-      // "Support Risk", not "Risk": this page already has an At Risk status
-      // chip, which is SAM's churn workflow (PROBABLE_CHURN / DISCONNECTING).
-      // This one is the retention platform's view of service health. Two
-      // different risks on one screen need two different names.
-      header: 'Support Risk',
+      // The retention platform's churn rating, which is a different thing
+      // from the At Risk status chip above the table: that one means SAM
+      // has raised a disconnection (PROBABLE_CHURN / DISCONNECTING), this
+      // one is their prediction before anybody has raised anything. A
+      // customer can be either without being the other.
+      header: 'Churn Risk',
       align: 'center' as const,
       sortable: true,
       cell: (a: CustomerRow) => <RiskCell risk={a.ticketSummary ?? null} />,
