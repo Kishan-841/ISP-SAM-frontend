@@ -8,6 +8,37 @@ export type AccountOwner = {
   role: 'ADMIN' | 'SAM_HEAD' | 'SAM';
 };
 
+/**
+ * Risk and ticket load for a customer, mirrored from the retention
+ * platform and keyed to the account by circuit id (username as fallback).
+ *
+ * Absent when the retention sync has never reached this customer — which
+ * is not the same as low risk, and must not be shown as such.
+ */
+export type AccountRisk = {
+  riskLevel: string | null;
+  riskUrgency: number | null;
+  openCount: number;
+  last30dCount: number;
+  lifetimeCount: number;
+  /** Null means never successfully read; the counts above are placeholders. */
+  syncedAt: string | null;
+};
+
+/** High → 3 … unrated → 0, so a table can sort worst-first. Their levels are
+ *  free text, so an unrecognised one ranks above "no rating at all" but
+ *  below anything we understand. */
+export function riskRank(risk: AccountRisk | null | undefined): number {
+  if (!risk || !risk.syncedAt) return 0;
+  switch ((risk.riskLevel ?? '').toLowerCase()) {
+    case 'critical': return 4;
+    case 'high': return 3;
+    case 'medium': return 2;
+    case 'low': return 1;
+    default: return risk.riskLevel ? 1 : 0;
+  }
+}
+
 export type Account = {
   id: string;
   clientName: string;
@@ -33,6 +64,8 @@ export type Account = {
   leadId?: string | null;
   currentPlan?: string | null;
   metadata?: Record<string, unknown> | null;
+  /** From the retention platform. Null until the sync has read this one. */
+  ticketSummary?: AccountRisk | null;
   // Added in P2.B — auto-generated codes + bandwidth + waterfall snapshot.
   customerCode?: string | null;
   circuitId?: string | null;

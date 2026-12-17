@@ -114,7 +114,7 @@ export function CustomerTicketsPanel({
           <Stat label="Last 30 days" value={s.last30dCount} />
           <Stat label="Lifetime" value={s.lifetimeCount} />
           <div className="bg-white rounded-xl ring-1 ring-gray-200 p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Risk</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Support risk</p>
             <div className="mt-1.5 flex items-center gap-2">
               <StatusPill tone={riskTone(s.riskLevel)}>{s.riskLevel ?? 'Unknown'}</StatusPill>
               {s.theirPriority && <StatusPill tone="gray">{s.theirPriority}</StatusPill>}

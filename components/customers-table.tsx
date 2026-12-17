@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -20,6 +20,10 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { DataTable, type Column } from './data-table';
+import { riskRank, type AccountRisk } from '../services/accounts';
+
+/** Account plus the derived risk rank the table sorts on. */
+type CustomerRow = Account & { riskRank: number };
 import { StatusPill, type PillTone } from './status-pill';
 import type { Account, OwnerFilter } from '../services/accounts';
 import type { AuthUser } from '../services/auth';
@@ -52,6 +56,37 @@ const STATUS_LABEL: Record<Account['contractStatus'], string> = {
   PENDING_QUICK_APPROVAL: 'Pending Approval',
 };
 
+/**
+ * A customer's risk, as the retention platform rates it.
+ *
+ * "Not rated" is deliberately distinct from Low. A customer the sync has
+ * never read has no rating — showing that as Low would tell a SAM the
+ * account is fine when nobody has looked, which is the one answer worse
+ * than an empty cell. The open-ticket count rides along because risk
+ * without current load is only half the picture.
+ */
+function RiskCell({ risk }: { risk: AccountRisk | null }) {
+  const rank = riskRank(risk);
+  if (rank === 0) {
+    return <span className="text-xs text-gray-400">Not rated</span>;
+  }
+  const tone =
+    rank >= 4 ? 'red' : rank === 3 ? 'red' : rank === 2 ? 'amber' : 'emerald';
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <StatusPill tone={tone}>{risk!.riskLevel}</StatusPill>
+      {risk!.openCount > 0 && (
+        <span
+          className="text-[11px] font-medium text-rose-700"
+          title={`${risk!.openCount} open support ticket${risk!.openCount === 1 ? '' : 's'}`}
+        >
+          {risk!.openCount} open
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function CustomersTable({
   accounts,
   currentUser,
@@ -77,7 +112,15 @@ export function CustomersTable({
   /** Changing the owner of an already-assigned customer is ADMIN-only. */
   const canReassign = currentUser?.role === 'ADMIN';
 
-  const columns: Column<Account>[] = [
+  // Rank attached per row because DataTable sorts by the value at a
+  // column's key path, and risk order is semantic (High > Medium > Low),
+  // not alphabetical.
+  const rowsWithRisk: CustomerRow[] = useMemo(
+    () => accounts.map((a) => ({ ...a, riskRank: riskRank(a.ticketSummary ?? null) })),
+    [accounts],
+  );
+
+  const columns: Column<CustomerRow>[] = [
     {
       key: 'expand',
       header: '',
@@ -195,6 +238,19 @@ export function CustomersTable({
       ),
     },
     {
+      // Sorts on the rank, not the word: "High, Low, Medium" is what
+      // alphabetical order gives you, which is worse than useless here.
+      key: 'riskRank',
+      // "Support Risk", not "Risk": this page already has an At Risk status
+      // chip, which is SAM's churn workflow (PROBABLE_CHURN / DISCONNECTING).
+      // This one is the retention platform's view of service health. Two
+      // different risks on one screen need two different names.
+      header: 'Support Risk',
+      align: 'center' as const,
+      sortable: true,
+      cell: (a: CustomerRow) => <RiskCell risk={a.ticketSummary ?? null} />,
+    },
+    {
       key: 'view',
       header: '',
       align: 'center' as const,
@@ -259,15 +315,19 @@ export function CustomersTable({
         />
       )}
       <StatusFilterBar active={activeStatusFilter} counts={statusCounts} />
-      <DataTable<Account>
+      <DataTable<CustomerRow>
         title="Customers"
         totalCount={accounts.length}
         searchable
         searchPlaceholder="Search by name, code, circuit, mobile"
-        searchKeys={['clientName', 'companyName', 'mobileNumber', 'customerCode', 'circuitId', 'leadId']}
+        searchKeys={[
+          'clientName', 'companyName', 'mobileNumber', 'customerCode', 'circuitId', 'leadId',
+          // So typing "high" narrows to the customers that need attention.
+          'ticketSummary.riskLevel',
+        ]}
         pagination
         columns={columns}
-        rows={accounts}
+        rows={rowsWithRisk}
         rowKey={(a) => a.id}
         onRowClick={(a) => setExpandedId((cur) => (cur === a.id ? null : a.id))}
         isRowExpanded={(a) => expandedId === a.id}

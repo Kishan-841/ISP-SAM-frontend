@@ -161,7 +161,7 @@ export default async function TicketDetailPage({
               value={detail?.bandwidthMbps ? `${detail.bandwidthMbps} Mbps` : null}
             />
             <div className="px-4 py-3">
-              <p className="text-xs text-gray-500">Customer risk</p>
+              <p className="text-xs text-gray-500">Support risk</p>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <StatusPill tone={riskTone(t.riskLevel)}>{t.riskLevel ?? 'Unknown'}</StatusPill>
                 {detail?.riskUrgencyTags && (
