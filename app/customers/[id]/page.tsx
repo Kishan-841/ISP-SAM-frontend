@@ -31,6 +31,8 @@ import { PageHeader } from '../../../components/page-header';
 import { StatusPill, type PillTone } from '../../../components/status-pill';
 import { getCookieHeader } from '../../../lib/get-cookie-header';
 import { getCustomerJourney } from '../../../services/customer-journey';
+import { getAccountTickets, staleHours, type AccountTicketView } from '../../../services/tickets';
+import { CustomerTicketsPanel } from '../../../components/customer-tickets-panel';
 import type {
   CommercialChangeType,
   JourneyEvent,
@@ -62,6 +64,18 @@ export default async function CustomerJourneyPage({
   const customerName = account.companyName || account.clientName;
   const isNewBase = account.kittyType === 'NEW';
 
+  // Tickets are a separate, slower source. A failure there must never take
+  // the customer page down with it, so it fails soft to null and the panel
+  // says so.
+  let tickets: AccountTicketView | null = null;
+  try {
+    tickets = await getAccountTickets(id, { cookieHeader });
+  } catch {
+    tickets = null;
+  }
+  // Read the clock once, here, via a helper — never inside a component.
+  const ticketStaleHours = staleHours(tickets?.summary?.syncedAt);
+
   return (
     <div className="px-4 sm:px-6 lg:px-8 py-4 sm:py-6 max-w-5xl flex flex-col gap-6">
       {/* Back link */}
@@ -92,6 +106,21 @@ export default async function CustomerJourneyPage({
 
       {/* Customer summary card */}
       <CustomerHeaderCard account={account} isNewBase={isNewBase} />
+
+      {/* Support tickets, mirrored from the retention platform */}
+      <section className="flex flex-col gap-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+            Support Tickets
+          </h2>
+          {tickets?.summary?.openCount ? (
+            <Link href="/tickets" className="text-xs text-brand-600 hover:text-brand-700">
+              All tickets →
+            </Link>
+          ) : null}
+        </div>
+        <CustomerTicketsPanel data={tickets} staleHours={ticketStaleHours} />
+      </section>
 
       {/* Journey timeline */}
       <section className="flex flex-col gap-3">

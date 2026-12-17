@@ -34,6 +34,9 @@ export type DataTableProps<T> = {
   searchable?: boolean;
   searchPlaceholder?: string;
   searchKeys?: (keyof T | string)[];   // dotted paths supported
+  /** Which end of the header the search + filters sit at. Defaults to
+   *  'right', where every existing table has them. */
+  searchAlign?: 'left' | 'right';
   filters?: ReactNode;
   // Columns + rows
   columns: Column<T>[];
@@ -70,6 +73,7 @@ export function DataTable<T>({
   searchable = false,
   searchPlaceholder = 'Search…',
   searchKeys = [],
+  searchAlign = 'right',
   filters,
   columns,
   rows,
@@ -175,7 +179,11 @@ export function DataTable<T>({
             )}
             {headerExtra}
           </div>
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div
+            className={`flex flex-wrap items-center gap-2 w-full sm:w-auto ${
+              searchAlign === 'left' ? 'sm:mr-auto sm:order-first' : ''
+            }`}
+          >
             {searchable && (
               <div className="relative w-full sm:w-auto">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
