@@ -12,11 +12,33 @@ import {
   type TicketStatusFilter,
 } from '../services/tickets';
 
-/** Solid, so "unresolved" is not competing with the pale priority pills. */
-function OpenBadge() {
+/** Days after which an open ticket stops being routine. */
+const STALE_DAYS = 7;
+
+function openDays(t: TicketRow): number {
+  return (Date.now() - new Date(t.raisedAt).getTime()) / 86_400_000;
+}
+
+/**
+ * Status reads as a dot plus a word, never colour alone, and stays quiet.
+ *
+ * It was a solid red lozenge, which looked decisive until you filtered to
+ * Open and every row shouted — and shouting on every row says nothing. The
+ * strongest colour belongs to the exception, not to the commonest state.
+ */
+function OpenBadge({ stale }: { stale: boolean }) {
   return (
-    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-rose-600 text-white text-xs font-semibold">
-      <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-white/80" />
+    <span
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium ring-1 ring-inset ${
+        stale
+          ? 'bg-rose-50 text-rose-700 ring-rose-200'
+          : 'bg-white text-gray-700 ring-gray-300'
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className={`w-1.5 h-1.5 rounded-full ${stale ? 'bg-rose-500' : 'bg-emerald-500'}`}
+      />
       Open
     </span>
   );
@@ -29,8 +51,8 @@ function OpenBadge() {
  */
 function ageEmphasis(t: TicketRow): string {
   if (!t.isOpen) return 'text-gray-700';
-  const days = (Date.now() - new Date(t.raisedAt).getTime()) / 86_400_000;
-  if (days >= 7) return 'text-rose-700 font-semibold';
+  const days = openDays(t);
+  if (days >= STALE_DAYS) return 'text-rose-700 font-semibold';
   if (days >= 2) return 'text-gray-900 font-medium';
   return 'text-gray-700';
 }
@@ -149,7 +171,11 @@ export function TicketsTable({
       align: 'center',
       sortable: true,
       cell: (t) =>
-        t.isOpen ? <OpenBadge /> : <StatusPill tone="gray">{t.status}</StatusPill>,
+        t.isOpen ? (
+          <OpenBadge stale={openDays(t) >= STALE_DAYS} />
+        ) : (
+          <StatusPill tone="gray">{t.status}</StatusPill>
+        ),
     },
   ];
 
@@ -205,15 +231,19 @@ export function TicketsTable({
         </div>
       }
       /*
-       * Open rows get a solid rail on the leading cell rather than a tint
-       * across the row. A 40%-opacity wash reads as a rendering artefact
-       * next to pale amber priority pills, and tinting seven cells to say
-       * one thing about the row is the wrong unit. The rail is applied to
-       * the first <td> because a border on a <tr> is unreliable under
-       * border-collapse.
+       * A row marker for the EXCEPTION only — open past a week — not for
+       * every open ticket. Filter to Open and all of them are open, so
+       * marking all of them distinguishes nothing; the filter already said
+       * it. What a SAM cannot see at a glance is which of these has been
+       * sitting for weeks, so that is what gets the ribbon.
+       *
+       * Applied to the first <td> because a border on a <tr> is unreliable
+       * under border-collapse.
        */
       rowClassName={(t) =>
-        t.isOpen ? '[&>td:first-child]:border-l-[3px] [&>td:first-child]:border-rose-500' : ''
+        t.isOpen && openDays(t) >= STALE_DAYS
+          ? '[&>td:first-child]:border-l-[3px] [&>td:first-child]:border-l-rose-500'
+          : ''
       }
       emptyIcon={LifeBuoy}
       emptyTitle={status === 'open' ? 'No open tickets' : 'No tickets to show'}
