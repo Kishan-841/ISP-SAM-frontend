@@ -93,30 +93,62 @@ export default async function TicketDetailPage({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_260px] gap-5 items-start">
-        {/* The thread: what was reported, every remark, and each status
-            change, in one order — because that is the story of the ticket. */}
+        {/*
+          * The thread: what was reported, every remark, and each status
+          * change, in one order — because that is the story of the ticket.
+          *
+          * Three things, taken from how this is done elsewhere:
+          *
+          *  - The THREAD is the bounded container, not each event. Atlas's
+          *    thread-history puts one border around the whole list and lets
+          *    events sit on the rail. Previously there was no container at
+          *    all, so long remark bodies floated on the page background with
+          *    nothing holding them and ran into each other.
+          *  - Title, then time, then body — stacked, not inline. A body with
+          *    no dated header above it is what reads as loose text.
+          *  - In a MIXED feed, a comment has to look different from a system
+          *    event (GitLab's own argument against unboxing everything).
+          *    Remarks get a surface and full measure; Raised and status
+          *    changes stay single-line and quiet.
+          */}
         <section className="flex flex-col gap-3 min-w-0">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
             What happened
           </h2>
-          <ol className="relative ml-3 border-l-2 border-gray-100">
-            {entries.map((e, i) => (
-              <li key={i} className="relative pl-6 pb-5 last:pb-0">
-                <span
-                  aria-hidden="true"
-                  className={`absolute -left-[7px] top-1 w-3 h-3 rounded-full ring-4 ring-white ${e.dot}`}
-                />
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-medium text-gray-900">{e.title}</span>
-                  {e.by && <span className="text-xs text-gray-500">{e.by}</span>}
-                  {e.at && <span className="text-xs text-gray-400">{formatDateTime(e.at)}</span>}
-                </div>
-                {e.body && (
-                  <p className="text-sm text-gray-700 mt-1.5 whitespace-pre-wrap">{e.body}</p>
-                )}
-              </li>
-            ))}
-          </ol>
+          <div className="bg-white rounded-xl ring-1 ring-gray-200 p-5">
+            <ol className="relative ml-1 border-l border-gray-200">
+              {entries.map((e, i) => (
+                <li key={i} className="relative pl-6 pb-5 last:pb-0">
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full ring-4 ring-white ${e.dot}`}
+                  />
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span
+                      className={
+                        e.body
+                          ? 'text-[11px] font-semibold uppercase tracking-wider text-gray-500'
+                          : 'text-sm font-medium text-gray-900'
+                      }
+                    >
+                      {e.title}
+                    </span>
+                    {e.by && <span className="text-xs text-gray-500">{e.by}</span>}
+                    {e.at && <span className="text-xs text-gray-400">{formatDateTime(e.at)}</span>}
+                  </div>
+                  {e.body && (
+                    <div className="mt-1.5 rounded-lg bg-gray-50 ring-1 ring-gray-100 px-3.5 py-2.5">
+                      {/* ~70 characters a line; past that the eye loses the
+                          start of the next one, and these remarks run long. */}
+                      <p className="text-sm text-gray-800 leading-relaxed whitespace-pre-wrap max-w-[68ch]">
+                        {e.body}
+                      </p>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </div>
         </section>
 
         <aside className="flex flex-col gap-3">
@@ -204,11 +236,18 @@ function buildThread(data: TicketDetail): Entry[] {
   const ordered = [raised, ...remarkEntries, ...statusEntries];
 
   // Give every entry a sort time: its own, or the last one known before it.
-  let carried = new Date(t.raisedAt).getTime();
+  //
+  // Raised is the anchor and nothing in a ticket's story predates it. Their
+  // timestamps do not always agree: one ticket carries a Close remark at
+  // 10:32 against a raised time of 10:37, which sorted the closure above
+  // the report. A stamp earlier than raisedAt is therefore not trusted for
+  // ordering — the entry keeps its given position instead.
+  const raisedMs = new Date(t.raisedAt).getTime();
+  let carried = raisedMs;
   const keyed = ordered.map((e, i) => {
     if (e.at) {
       const ms = new Date(e.at).getTime();
-      if (Number.isFinite(ms)) carried = ms;
+      if (Number.isFinite(ms) && ms >= raisedMs) carried = ms;
     }
     return { e, ms: carried, i };
   });
