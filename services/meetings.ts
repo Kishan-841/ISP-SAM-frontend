@@ -47,7 +47,14 @@ export type MeetingDetail = MeetingRow;
 export function getMeetings(opts: ApiOpts & { recent?: boolean } = {}) {
   const { recent, ...rest } = opts;
   const qs = recent ? '?recent=true' : '';
-  return apiGet<{ meetings: MeetingRow[] }>(`/meetings${qs}`, rest);
+  return apiGet<{
+    meetings: MeetingRow[];
+    /** Everything in the requester's scope, not the length of this page. */
+    total: number;
+    /** The page is smaller than `total`, so the UI must not present it as
+     *  the whole book — that silence is how a saved MoM went missing. */
+    truncated: boolean;
+  }>(`/meetings${qs}`, rest);
 }
 
 export function getMeeting(id: string, opts: ApiOpts = {}) {
