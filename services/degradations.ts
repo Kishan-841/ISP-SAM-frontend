@@ -19,6 +19,8 @@ export type DegradationRow = {
   /** What the customer is NOW: degraded | ok | no_service | not_tracked. */
   nowState: string;
   degradedSince: string;
+  /** When FMS noticed, which is later than when it started. */
+  detectedAt: string | null;
   endedAt: string | null;
   /** Hours without redundancy — counts up while open, frozen once ended. */
   degradedHours: number;
@@ -195,13 +197,72 @@ export function priorityTone(priority: string | null): 'red' | 'orange' | 'amber
   }
 }
 
+/**
+ * How many paths a free-text count means.
+ *
+ * FMS sends words ("dual", "single"), and the field is theirs to extend.
+ * A word we do not know returns null, which the diagram renders as the
+ * raw text rather than inventing a number of lines.
+ */
+const PATH_WORDS: Record<string, number> = {
+  none: 0, zero: 0,
+  single: 1, one: 1, simplex: 1,
+  dual: 2, two: 2, double: 2, diverse: 2, redundant: 2,
+  triple: 3, three: 3,
+  quad: 4, four: 4,
+};
+
+export function pathCount(raw: string | null | undefined): number | null {
+  const text = (raw ?? '').trim().toLowerCase();
+  if (!text) return null;
+  const word = PATH_WORDS[text];
+  if (word !== undefined) return word;
+  // "2", "2 paths", "2x" — take a leading integer if there is one.
+  const n = /^(\d+)/.exec(text);
+  if (!n) return null;
+  const parsed = Number(n[1]);
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 8 ? parsed : null;
+}
+
 /** Their `incident` block, read defensively — its shape is theirs to change. */
-export function incidentOf(row: DegradationRow): { what: string | null; where: string | null } {
+export function incidentOf(row: DegradationRow): {
+  what: string | null;
+  where: string | null;
+  status: string | null;
+  estimatedRepairAt: string | null;
+} {
   const i = row.incident;
-  if (!i || typeof i !== 'object') return { what: null, where: null };
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  if (!i || typeof i !== 'object') {
+    return { what: null, where: null, status: null, estimatedRepairAt: null };
+  }
   const o = i as Record<string, unknown>;
   return {
-    what: typeof o.what === 'string' ? o.what : null,
-    where: typeof o.where === 'string' ? o.where : null,
+    what: str(o.what),
+    where: str(o.where),
+    status: str(o.status),
+    estimatedRepairAt: str(o.estimated_repair_at) ?? str(o.estimatedRepairAt),
   };
+}
+
+export type DegradationFault = {
+  kind: string | null;
+  what: string | null;
+  since: string | null;
+};
+
+/** Their `faults` array, read defensively — shape is theirs to change. */
+export function faultsOf(row: DegradationRow): DegradationFault[] {
+  if (!Array.isArray(row.faults)) return [];
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  return row.faults
+    .filter((f): f is Record<string, unknown> => Boolean(f) && typeof f === 'object')
+    .map((f) => ({ kind: str(f.kind), what: str(f.what), since: str(f.since) }));
+}
+
+export function getDegradation(fmsId: number | string, opts: ApiOpts = {}) {
+  return apiGet<{ degradation: DegradationRow }>(
+    `/degradations/${encodeURIComponent(String(fmsId))}`,
+    opts,
+  );
 }

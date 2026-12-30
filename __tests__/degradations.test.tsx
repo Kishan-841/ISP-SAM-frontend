@@ -15,7 +15,8 @@ import {
 function row(over: Partial<DegradationRow> = {}): DegradationRow {
   return {
     id: 'd1', fmsId: 1, state: 'open', nowState: 'degraded',
-    degradedSince: '2026-12-29T09:00:00.000Z', endedAt: null, degradedHours: 6,
+    degradedSince: '2026-12-29T09:00:00.000Z', detectedAt: null, endedAt: null,
+    degradedHours: 6,
     circuitId: '1100000', fmsCustomerName: 'EXAMPLE', priority: 'P2',
     designedPaths: 'dual', livePaths: 'single', summary: null, site: 'Sangli',
     switchName: null, port: null, faults: null, incident: null,
@@ -107,5 +108,31 @@ describe('surviving a backend that is an older version', () => {
     expect(res.counts.unmatched).toBe(0);
     expect(res.counts.active).toBe(1);
     vi.restoreAllMocks();
+  });
+});
+
+describe('reading a path count out of free text', () => {
+  // FMS sends words, and the field is theirs to extend. A count we cannot
+  // read must not become a guessed number of lines in the diagram.
+  it('reads the words FMS actually sends', async () => {
+    const { pathCount } = await import('../services/degradations');
+    expect(pathCount('dual')).toBe(2);
+    expect(pathCount('Single')).toBe(1);
+    expect(pathCount(' TRIPLE ')).toBe(3);
+  });
+
+  it('reads a leading number', async () => {
+    const { pathCount } = await import('../services/degradations');
+    expect(pathCount('2')).toBe(2);
+    expect(pathCount('4 paths')).toBe(4);
+  });
+
+  it('returns null for anything it cannot read, rather than guessing', async () => {
+    const { pathCount } = await import('../services/degradations');
+    expect(pathCount('mesh')).toBeNull();
+    expect(pathCount('')).toBeNull();
+    expect(pathCount(null)).toBeNull();
+    // Absurd counts are not drawn either.
+    expect(pathCount('99')).toBeNull();
   });
 });

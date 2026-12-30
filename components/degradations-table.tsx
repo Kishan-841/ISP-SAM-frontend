@@ -95,8 +95,10 @@ export function DegradationsTable({
     router.push(`/degradations${q.toString() ? `?${q}` : ''}`);
   }
 
-  const setFilter = (next: DegradationFilter) =>
-    go({ state: next === 'all' ? undefined : next });
+  // 'all' stays IN the url. Dropping it as "the default" was wrong: the
+  // default is 'active', so a bare /degradations means active, and
+  // pressing All tracked just bounced straight back to it.
+  const setFilter = (next: DegradationFilter) => go({ state: next });
 
   const selectClass =
     'rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-700 ' +
@@ -112,6 +114,9 @@ export function DegradationsTable({
         d.customer ? (
           <Link
             href={`/customers/${d.customer.id}`}
+            // Without this the row's own click wins and you land on the
+            // degradation instead of the customer you aimed at.
+            onClick={(e) => e.stopPropagation()}
             className="font-medium text-gray-900 hover:text-brand-700"
           >
             {d.customer.clientName}
@@ -227,8 +232,10 @@ export function DegradationsTable({
       <DataTable<DegradationRow>
       columns={columns}
       rows={rows}
-      rowKey={(d) => d.id}
-      searchable
+        rowKey={(d) => d.id}
+        // Carries the current filter so Back returns to the view you left.
+        onRowClick={(d) => router.push(`/degradations/${d.fmsId}?from=${state}`)}
+        searchable
       searchAlign="left"
       searchPlaceholder="Search by customer, circuit, site or switch"
       searchKeys={[
