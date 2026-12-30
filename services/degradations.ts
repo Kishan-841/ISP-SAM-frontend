@@ -251,13 +251,24 @@ export type DegradationFault = {
   since: string | null;
 };
 
-/** Their `faults` array, read defensively — shape is theirs to change. */
+/**
+ * Their `faults` array, read defensively — shape is theirs to change.
+ *
+ * Newest first. FMS sends them in its own order, which put a fault from
+ * February between two from December.
+ */
 export function faultsOf(row: DegradationRow): DegradationFault[] {
   if (!Array.isArray(row.faults)) return [];
   const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
   return row.faults
     .filter((f): f is Record<string, unknown> => Boolean(f) && typeof f === 'object')
-    .map((f) => ({ kind: str(f.kind), what: str(f.what), since: str(f.since) }));
+    .map((f) => ({ kind: str(f.kind), what: str(f.what), since: str(f.since) }))
+    .sort((a, b) => {
+      // Undated faults sink rather than sorting as the epoch.
+      const at = a.since ? Date.parse(a.since) : Number.NEGATIVE_INFINITY;
+      const bt = b.since ? Date.parse(b.since) : Number.NEGATIVE_INFINITY;
+      return bt - at;
+    });
 }
 
 export function getDegradation(fmsId: number | string, opts: ApiOpts = {}) {

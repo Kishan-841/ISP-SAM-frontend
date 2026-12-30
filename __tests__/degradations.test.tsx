@@ -136,3 +136,23 @@ describe('reading a path count out of free text', () => {
     expect(pathCount('99')).toBeNull();
   });
 });
+
+describe('fault ordering', () => {
+  it('puts the newest fault first and sinks undated ones', async () => {
+    const { faultsOf } = await import('../services/degradations');
+    const r = row({
+      faults: [
+        { kind: 'link_down', what: 'Old', since: '2026-03-05T11:59:00Z' },
+        { kind: 'unreachable', what: 'Undated' },
+        { kind: 'unreachable', what: 'Newest', since: '2026-12-29T21:59:00Z' },
+      ],
+    });
+    expect(faultsOf(r).map((f) => f.what)).toEqual(['Newest', 'Old', 'Undated']);
+  });
+
+  it('ignores junk in the faults array instead of throwing', async () => {
+    const { faultsOf } = await import('../services/degradations');
+    expect(faultsOf(row({ faults: null }))).toEqual([]);
+    expect(faultsOf(row({ faults: ['nope', 42, null] }))).toEqual([]);
+  });
+});
