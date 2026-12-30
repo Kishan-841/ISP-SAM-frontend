@@ -33,6 +33,8 @@ import { getCookieHeader } from '../../../lib/get-cookie-header';
 import { getCustomerJourney } from '../../../services/customer-journey';
 import { getAccountTickets, staleHours, type AccountTicketView } from '../../../services/tickets';
 import { CustomerTicketsPanel } from '../../../components/customer-tickets-panel';
+import { getDegradations, type DegradationRow } from '../../../services/degradations';
+import { CustomerDegradationsPanel } from '../../../components/customer-degradations-panel';
 import type {
   CommercialChangeType,
   JourneyEvent,
@@ -76,6 +78,16 @@ export default async function CustomerJourneyPage({
   // Read the clock once, here, via a helper — never inside a component.
   const ticketStaleHours = staleHours(tickets?.summary?.syncedAt);
 
+  // Degradations, same treatment: a separate source that must not be able
+  // to take this page down. An empty list renders no panel at all.
+  let degradations: DegradationRow[] = [];
+  try {
+    const res = await getDegradations({ state: 'all', accountId: id }, { cookieHeader });
+    degradations = res.degradations;
+  } catch {
+    degradations = [];
+  }
+
   return (
     <div className="px-4 sm:px-6 lg:px-8 py-4 sm:py-6 max-w-5xl flex flex-col gap-6">
       {/* Back link */}
@@ -106,6 +118,9 @@ export default async function CustomerJourneyPage({
 
       {/* Customer summary card */}
       <CustomerHeaderCard account={account} isNewBase={isNewBase} />
+
+      {/* Link degradations from FMS — renders nothing when there are none */}
+      <CustomerDegradationsPanel rows={degradations} />
 
       {/* Support tickets, mirrored from the retention platform */}
       <section className="flex flex-col gap-3">

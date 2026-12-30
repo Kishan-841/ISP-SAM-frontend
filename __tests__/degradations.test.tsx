@@ -1,0 +1,89 @@
+/**
+ * The presentation rules that are easy to get wrong, and were.
+ */
+import { describe, it, expect } from 'vitest';
+import {
+  degradedFor,
+  isProlonged,
+  nowState,
+  nowStateLabel,
+  pathsSummary,
+  PROLONGED_HOURS,
+  type DegradationRow,
+} from '../services/degradations';
+
+function row(over: Partial<DegradationRow> = {}): DegradationRow {
+  return {
+    id: 'd1', fmsId: 1, state: 'open', nowState: 'degraded',
+    degradedSince: '2026-12-29T09:00:00.000Z', endedAt: null, degradedHours: 6,
+    circuitId: '1100000', fmsCustomerName: 'EXAMPLE', priority: 'P2',
+    designedPaths: 'dual', livePaths: 'single', summary: null, site: 'Sangli',
+    switchName: null, port: null, faults: null, incident: null,
+    customer: null, samOwner: null,
+    ...over,
+  };
+}
+
+describe('what the customer is right now', () => {
+  it('never calls a customer with no service "restored"', () => {
+    // The trap: no_service arrives on the *ended* event, because the
+    // degradation ended when the surviving path died too.
+    const r = row({ state: 'ended', nowState: 'no_service', endedAt: '2026-12-29T12:00:00Z' });
+    expect(nowState(r)).toBe('no_service');
+    expect(nowStateLabel(r)).toBe('No service');
+    expect(nowStateLabel(r)).not.toMatch(/restor/i);
+  });
+
+  it('labels the ordinary states', () => {
+    expect(nowStateLabel(row())).toBe('No redundancy');
+    expect(nowStateLabel(row({ nowState: 'ok' }))).toBe('Restored');
+    expect(nowStateLabel(row({ nowState: 'not_tracked' }))).toBe('Not tracked');
+  });
+
+  it('renders an unknown state as itself rather than guessing', () => {
+    // `status` is free text on FMS's side and new values will appear.
+    const r = row({ nowState: 'partially_restored' });
+    expect(nowState(r)).toBe('unknown');
+    expect(nowStateLabel(r)).toBe('partially_restored');
+  });
+});
+
+describe('paths', () => {
+  it('shows the arrow only when paths were actually reduced', () => {
+    expect(pathsSummary(row())).toEqual({ kind: 'reduced', designed: 'dual', live: 'single' });
+  });
+
+  it('does not claim a loss once the paths are equal again', () => {
+    // `dual → dual` beside "No service" reads as though the customer has
+    // both paths while they are down.
+    const r = row({ state: 'ended', nowState: 'no_service', livePaths: 'dual' });
+    expect(pathsSummary(r)).toEqual({ kind: 'plain', text: 'dual' });
+  });
+
+  it('copes with either side missing', () => {
+    expect(pathsSummary(row({ livePaths: null }))).toEqual({ kind: 'plain', text: 'dual' });
+    expect(pathsSummary(row({ designedPaths: null, livePaths: null }))).toBeNull();
+  });
+});
+
+describe('exposure', () => {
+  it('reads in the units a person would say', () => {
+    expect(degradedFor(0.4)).toBe('<1h');
+    expect(degradedFor(21)).toBe('21h');
+    expect(degradedFor(74)).toBe('3d');
+  });
+
+  it('refuses to invent a duration', () => {
+    expect(degradedFor(Number.NaN)).toBe('—');
+    expect(degradedFor(-5)).toBe('—');
+  });
+
+  it('counts only a live degradation as prolonged', () => {
+    expect(isProlonged(row({ degradedHours: PROLONGED_HOURS + 1 }))).toBe(true);
+    expect(isProlonged(row({ degradedHours: 2 }))).toBe(false);
+    // Already over: however long it ran, it is not an exposure now.
+    expect(
+      isProlonged(row({ state: 'ended', nowState: 'ok', degradedHours: 400 })),
+    ).toBe(false);
+  });
+});

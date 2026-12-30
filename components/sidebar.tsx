@@ -25,6 +25,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   LifeBuoy,
+  Cable,
   Map,
   UserPlus,
   X,
@@ -94,6 +95,9 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Zones & Cities', href: '/geography', icon: Map, roles: ['ADMIN', 'SUPER_ADMIN_2', 'SAM_HEAD'] },
       { label: 'Probable Churn', href: '/probable-churn', icon: ShieldAlert },
       { label: 'Support Tickets', href: '/tickets', icon: LifeBuoy },
+      // Sits with the other customer-health views: a degradation is a
+      // customer at risk, not a network ticket.
+      { label: 'Link Degradations', href: '/degradations', icon: Cable },
       { label: 'Excel Import', href: '/excel-import', icon: FileDown },
     ],
   },

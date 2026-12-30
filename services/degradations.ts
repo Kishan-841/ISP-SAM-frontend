@@ -1,0 +1,167 @@
+import { apiGet, type ApiOpts } from './api-client';
+
+/**
+ * ILL degradations, pushed into SAM by FMS.
+ *
+ * A degradation is a customer running WITHOUT their designed redundancy —
+ * a dual-path circuit carrying traffic on one path after a fibre cut. They
+ * are still up, which is exactly why it needs showing: the customer often
+ * has no idea, and the next fault takes them down with nothing to fall back
+ * on. Read-only; FMS owns these records.
+ */
+
+export type DegradationRow = {
+  id: string;
+  /** FMS's own id for this degradation. */
+  fmsId: number;
+  /** 'open' | 'ended' — their lifecycle, not what the customer is now. */
+  state: string;
+  /** What the customer is NOW: degraded | ok | no_service | not_tracked. */
+  nowState: string;
+  degradedSince: string;
+  endedAt: string | null;
+  /** Hours without redundancy — counts up while open, frozen once ended. */
+  degradedHours: number;
+  circuitId: string | null;
+  /** FMS's label for the customer. Shown when we matched nobody. */
+  fmsCustomerName: string | null;
+  priority: string | null;
+  designedPaths: string | null;
+  livePaths: string | null;
+  summary: string | null;
+  site: string | null;
+  switchName: string | null;
+  port: string | null;
+  faults: unknown;
+  incident: unknown;
+  customer: {
+    id: string;
+    clientName: string;
+    companyName: string | null;
+    circuitId: string | null;
+    currentArc: number | null;
+  } | null;
+  samOwner: { id: string; name: string } | null;
+};
+
+export type DegradationFilter = 'active' | 'down' | 'restored' | 'all';
+
+export type DegradationList = {
+  degradations: DegradationRow[];
+  /** Of everything in scope — these do not shrink as you filter. */
+  counts: { active: number; down: number; unmatched: number; total: number };
+};
+
+export function getDegradations(
+  filters: { state?: DegradationFilter; accountId?: string } = {},
+  opts: ApiOpts = {},
+) {
+  const q = new URLSearchParams();
+  if (filters.state && filters.state !== 'all') q.set('state', filters.state);
+  // Scoped server-side. Fetching the whole list and filtering here would
+  // pull hundreds of rows to show one customer's.
+  if (filters.accountId) q.set('accountId', filters.accountId);
+  const qs = q.toString();
+  return apiGet<DegradationList>(`/degradations${qs ? `?${qs}` : ''}`, opts);
+}
+
+// ── presentation helpers ───────────────────────────────────────────────
+
+export type NowState = 'degraded' | 'ok' | 'no_service' | 'not_tracked' | 'unknown';
+
+/**
+ * What the customer is right now, which is NOT the same as `state`.
+ *
+ * FMS closes a degradation whatever the reason, so `ended` covers both "the
+ * second path came back" and "the second path failed too, they are down".
+ * Every label in the UI reads from here rather than from `state`, so the
+ * worst case can never be presented as resolved.
+ */
+export function nowState(row: DegradationRow): NowState {
+  const raw = (row.nowState ?? '').toLowerCase();
+  if (raw === 'degraded' || raw === 'ok' || raw === 'no_service' || raw === 'not_tracked') {
+    return raw;
+  }
+  // `status` is free text on their side and new values will appear. An
+  // unknown one renders as itself rather than being forced into a bucket.
+  return 'unknown';
+}
+
+export function nowStateLabel(row: DegradationRow): string {
+  switch (nowState(row)) {
+    case 'degraded':    return 'No redundancy';
+    case 'ok':          return 'Restored';
+    case 'no_service':  return 'No service';
+    case 'not_tracked': return 'Not tracked';
+    default:            return row.nowState || 'Unknown';
+  }
+}
+
+/**
+ * How long without redundancy, in the units a person would say it in.
+ *
+ * Computed on the server and sent as a number, so this does no clock
+ * reading: rendering from Date.now() would differ between the server HTML
+ * and the first client render.
+ */
+export function degradedFor(hours: number): string {
+  if (!Number.isFinite(hours) || hours < 0) return '—';
+  if (hours < 1) return '<1h';
+  if (hours < 48) return `${Math.round(hours)}h`;
+  return `${Math.round(hours / 24)}d`;
+}
+
+/**
+ * Hours after which running on a single path stops being a repair in
+ * progress and starts being a customer who has been exposed for too long.
+ *
+ * Two days: a fibre cut is normally fixed inside a working day, so past 48
+ * hours something has stalled and the SAM should be telling the customer
+ * rather than waiting for FMS.
+ */
+export const PROLONGED_HOURS = 48;
+
+export function isProlonged(row: DegradationRow): boolean {
+  return nowState(row) === 'degraded' && row.degradedHours >= PROLONGED_HOURS;
+}
+
+/**
+ * How to render the path pair.
+ *
+ * The arrow means "reduced to". Once a degradation is over, live is back
+ * to designed, and `dual → dual` claims a loss that is not happening —
+ * worst beside "No service", where it reads as though the customer has
+ * both paths while they are in fact down.
+ *
+ * One helper so the table and the customer panel cannot drift apart on it.
+ */
+export function pathsSummary(
+  row: DegradationRow,
+): { kind: 'reduced'; designed: string; live: string } | { kind: 'plain'; text: string } | null {
+  const designed = row.designedPaths?.trim() || null;
+  const live = row.livePaths?.trim() || null;
+  if (!designed && !live) return null;
+  if (designed && live && designed !== live) return { kind: 'reduced', designed, live };
+  return { kind: 'plain', text: (designed ?? live)! };
+}
+
+/** P1 is their most urgent; unknown tiers stay neutral. */
+export function priorityTone(priority: string | null): 'red' | 'orange' | 'amber' | 'gray' {
+  switch ((priority ?? '').toUpperCase()) {
+    case 'P1': return 'red';
+    case 'P2': return 'orange';
+    case 'P3': return 'amber';
+    default:   return 'gray';
+  }
+}
+
+/** Their `incident` block, read defensively — its shape is theirs to change. */
+export function incidentOf(row: DegradationRow): { what: string | null; where: string | null } {
+  const i = row.incident;
+  if (!i || typeof i !== 'object') return { what: null, where: null };
+  const o = i as Record<string, unknown>;
+  return {
+    what: typeof o.what === 'string' ? o.what : null,
+    where: typeof o.where === 'string' ? o.where : null,
+  };
+}
