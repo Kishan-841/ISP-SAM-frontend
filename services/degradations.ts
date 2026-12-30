@@ -46,21 +46,37 @@ export type DegradationRow = {
 
 export type DegradationFilter = 'active' | 'down' | 'restored' | 'all';
 
+export type DegradationFacets = {
+  sams: { id: string; name: string; count: number }[];
+  priorities: { value: string; count: number }[];
+};
+
 export type DegradationList = {
   degradations: DegradationRow[];
   /** Of everything in scope — these do not shrink as you filter. */
   counts: { active: number; down: number; unmatched: number; total: number };
+  /** What the dropdowns may offer, from the whole scope rather than the
+   *  rows on screen — so picking one SAM does not strand you there. */
+  facets: DegradationFacets;
 };
 
-export function getDegradations(
-  filters: { state?: DegradationFilter; accountId?: string } = {},
-  opts: ApiOpts = {},
-) {
+export type DegradationQuery = {
+  state?: DegradationFilter;
+  accountId?: string;
+  samId?: string;
+  priority?: string;
+  matched?: 'matched' | 'unmatched';
+};
+
+export function getDegradations(filters: DegradationQuery = {}, opts: ApiOpts = {}) {
   const q = new URLSearchParams();
   if (filters.state && filters.state !== 'all') q.set('state', filters.state);
   // Scoped server-side. Fetching the whole list and filtering here would
   // pull hundreds of rows to show one customer's.
   if (filters.accountId) q.set('accountId', filters.accountId);
+  if (filters.samId) q.set('samId', filters.samId);
+  if (filters.priority) q.set('priority', filters.priority);
+  if (filters.matched) q.set('matched', filters.matched);
   const qs = q.toString();
   return apiGet<DegradationList>(`/degradations${qs ? `?${qs}` : ''}`, opts);
 }
@@ -115,11 +131,11 @@ export function degradedFor(hours: number): string {
  * Hours after which running on a single path stops being a repair in
  * progress and starts being a customer who has been exposed for too long.
  *
- * Two days: a fibre cut is normally fixed inside a working day, so past 48
- * hours something has stalled and the SAM should be telling the customer
- * rather than waiting for FMS.
+ * A day: a fibre cut is normally fixed within one, so past 24 hours
+ * something has stalled and the SAM should be telling the customer rather
+ * than waiting for FMS.
  */
-export const PROLONGED_HOURS = 48;
+export const PROLONGED_HOURS = 24;
 
 export function isProlonged(row: DegradationRow): boolean {
   return nowState(row) === 'degraded' && row.degradedHours >= PROLONGED_HOURS;

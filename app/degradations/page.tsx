@@ -14,9 +14,16 @@ const FILTERS: DegradationFilter[] = ['active', 'down', 'restored', 'all'];
 export default async function DegradationsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ state?: string }>;
+  searchParams: Promise<{
+    state?: string;
+    samId?: string;
+    priority?: string;
+    matched?: string;
+  }>;
 }) {
-  const { state: raw } = await searchParams;
+  const { state: raw, samId, priority, matched: matchedRaw } = await searchParams;
+  const matched =
+    matchedRaw === 'matched' || matchedRaw === 'unmatched' ? matchedRaw : undefined;
   const cookieHeader = await getCookieHeader();
   const me = await getMe({ cookieHeader });
 
@@ -30,7 +37,7 @@ export default async function DegradationsPage({
   let data: DegradationList | null = null;
   let loadError = false;
   try {
-    data = await getDegradations({ state }, { cookieHeader });
+    data = await getDegradations({ state, samId, priority, matched }, { cookieHeader });
   } catch {
     // Backend may not expose /degradations yet (deploy skew) — fail soft
     // rather than 500 the page.
@@ -61,7 +68,11 @@ export default async function DegradationsPage({
           rows={data.degradations}
           state={state}
           counts={data.counts}
+          facets={data.facets}
           showOwner={showOwner}
+          samId={samId}
+          priority={priority}
+          matched={matched}
         />
       )}
     </div>

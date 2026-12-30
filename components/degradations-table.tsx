@@ -6,6 +6,7 @@ import { ShieldAlert, Unplug } from 'lucide-react';
 import { DataTable, type Column } from './data-table';
 import { StatusPill } from './status-pill';
 import { formatRupees } from '../lib/format-rupees';
+import { DegradationStatCards } from './degradation-stat-cards';
 import {
   degradedFor,
   incidentOf,
@@ -15,6 +16,7 @@ import {
   pathsSummary,
   priorityTone,
   PROLONGED_HOURS,
+  type DegradationFacets,
   type DegradationFilter,
   type DegradationRow,
 } from '../services/degradations';
@@ -60,34 +62,46 @@ function durationEmphasis(row: DegradationRow): string {
   return 'text-gray-700';
 }
 
-const FILTERS: { key: DegradationFilter; label: string }[] = [
-  { key: 'active', label: 'No redundancy' },
-  { key: 'down', label: 'No service' },
-  { key: 'restored', label: 'Restored' },
-  { key: 'all', label: 'All' },
-];
-
 export function DegradationsTable({
   rows,
   state,
   counts,
+  facets,
   showOwner,
+  samId,
+  priority,
+  matched,
 }: {
   rows: DegradationRow[];
   state: DegradationFilter;
   counts: { active: number; down: number; unmatched: number; total: number };
+  facets: DegradationFacets;
   /** SAM_HEAD and ADMIN look across people; a SAM already knows whose it is. */
   showOwner: boolean;
+  samId?: string;
+  priority?: string;
+  matched?: 'matched' | 'unmatched';
 }) {
   const router = useRouter();
   const params = useSearchParams();
 
-  function setFilter(next: DegradationFilter) {
+  /** One writer for the URL, so filters compose instead of clobbering. */
+  function go(changes: Record<string, string | undefined>) {
     const q = new URLSearchParams(params?.toString() ?? '');
-    if (next === 'all') q.delete('state');
-    else q.set('state', next);
+    for (const [k, v] of Object.entries(changes)) {
+      if (!v) q.delete(k);
+      else q.set(k, v);
+    }
     router.push(`/degradations${q.toString() ? `?${q}` : ''}`);
   }
+
+  const setFilter = (next: DegradationFilter) =>
+    go({ state: next === 'all' ? undefined : next });
+
+  const selectClass =
+    'rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-700 ' +
+    'hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-brand-500';
+  const filtersOn = Boolean(samId || priority || matched);
 
   const columns: Column<DegradationRow>[] = [
     {
@@ -202,7 +216,15 @@ export function DegradationsTable({
   ];
 
   return (
-    <DataTable<DegradationRow>
+    <div className="flex flex-col gap-4">
+      {/*
+        The KPI row doubles as the state filter, so it lives inside this
+        client component: its press handler is a function, and functions do
+        not cross the server/client boundary.
+      */}
+      <DegradationStatCards counts={counts} state={state} onSelect={setFilter} />
+
+      <DataTable<DegradationRow>
       columns={columns}
       rows={rows}
       rowKey={(d) => d.id}
@@ -223,34 +245,69 @@ export function DegradationsTable({
       defaultPageSize={25}
       filters={
         <div className="flex flex-wrap items-center gap-2">
-          {FILTERS.map((f) => {
-            const active = f.key === state;
-            const badge =
-              f.key === 'active' ? counts.active : f.key === 'down' ? counts.down : 0;
-            return (
-              <button
-                key={f.key}
-                type="button"
-                onClick={() => setFilter(f.key)}
-                className={`px-3 py-1.5 rounded-full text-sm transition-colors ${
-                  active
-                    ? 'bg-brand-600 text-white font-medium'
-                    : 'bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50'
-                }`}
+          {showOwner && facets.sams.length > 0 && (
+            <label className="flex items-center gap-1.5 text-xs text-gray-500">
+              SAM
+              <select
+                className={selectClass}
+                value={samId ?? ''}
+                onChange={(e) => go({ samId: e.target.value || undefined })}
               >
-                {f.label}
-                {badge > 0 && (
-                  <span className={`ml-1.5 ${active ? 'text-white/80' : 'text-brand-700'}`}>
-                    {badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-          <span className="text-xs text-gray-400">
-            {counts.active} without redundancy of {counts.total} tracked
-            {counts.unmatched > 0 && ` · ${counts.unmatched} unmatched`}
-          </span>
+                <option value="">Everyone</option>
+                {facets.sams.map((s2) => (
+                  <option key={s2.id} value={s2.id}>
+                    {s2.name} ({s2.count})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {facets.priorities.length > 0 && (
+            <label className="flex items-center gap-1.5 text-xs text-gray-500">
+              Priority
+              <select
+                className={selectClass}
+                value={priority ?? ''}
+                onChange={(e) => go({ priority: e.target.value || undefined })}
+              >
+                <option value="">Any</option>
+                {facets.priorities.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {p.value} ({p.count})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {/* Worth its own control: a large share of what FMS sends matches
+              no customer, and those rows are a data-quality job rather than
+              a customer-health one. */}
+          <label className="flex items-center gap-1.5 text-xs text-gray-500">
+            Customer
+            <select
+              className={selectClass}
+              value={matched ?? ''}
+              onChange={(e) =>
+                go({ matched: (e.target.value || undefined) as 'matched' | 'unmatched' | undefined })
+              }
+            >
+              <option value="">Matched or not</option>
+              <option value="matched">Matched only</option>
+              <option value="unmatched">Unmatched only ({counts.unmatched})</option>
+            </select>
+          </label>
+
+          {filtersOn && (
+            <button
+              type="button"
+              onClick={() => go({ samId: undefined, priority: undefined, matched: undefined })}
+              className="text-xs text-brand-600 hover:text-brand-700 underline underline-offset-2"
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       }
       renderExpanded={(d) => {
@@ -285,11 +342,12 @@ export function DegradationsTable({
             ? 'No customer is without service'
             : 'Nothing to show'
       }
-      emptySubtitle={
-        state === 'all'
-          ? 'FMS pushes a degradation the moment an ILL circuit loses a path.'
-          : 'FMS reports these as they happen — nothing is pending here.'
-      }
-    />
+        emptySubtitle={
+          state === 'all'
+            ? 'FMS pushes a degradation the moment an ILL circuit loses a path.'
+            : 'FMS reports these as they happen — nothing is pending here.'
+        }
+      />
+    </div>
   );
 }
