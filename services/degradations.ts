@@ -68,7 +68,13 @@ export type DegradationQuery = {
   matched?: 'matched' | 'unmatched';
 };
 
-export function getDegradations(filters: DegradationQuery = {}, opts: ApiOpts = {}) {
+const NO_FACETS: DegradationFacets = { sams: [], priorities: [] };
+const NO_COUNTS = { active: 0, down: 0, unmatched: 0, total: 0 };
+
+export async function getDegradations(
+  filters: DegradationQuery = {},
+  opts: ApiOpts = {},
+): Promise<DegradationList> {
   const q = new URLSearchParams();
   if (filters.state && filters.state !== 'all') q.set('state', filters.state);
   // Scoped server-side. Fetching the whole list and filtering here would
@@ -78,7 +84,25 @@ export function getDegradations(filters: DegradationQuery = {}, opts: ApiOpts = 
   if (filters.priority) q.set('priority', filters.priority);
   if (filters.matched) q.set('matched', filters.matched);
   const qs = q.toString();
-  return apiGet<DegradationList>(`/degradations${qs ? `?${qs}` : ''}`, opts);
+  const res = await apiGet<Partial<DegradationList>>(
+    `/degradations${qs ? `?${qs}` : ''}`,
+    opts,
+  );
+
+  // The frontend deploys on push; the backend is pulled and rebuilt by
+  // hand, so for a while the two are different versions. A field this
+  // page needs can therefore be absent from a perfectly successful
+  // response — and reading through it crashed the whole route, which no
+  // try/catch around the fetch would have caught. Every field the page
+  // relies on gets a floor here instead of at each use.
+  return {
+    degradations: res.degradations ?? [],
+    counts: { ...NO_COUNTS, ...(res.counts ?? {}) },
+    facets: {
+      sams: res.facets?.sams ?? NO_FACETS.sams,
+      priorities: res.facets?.priorities ?? NO_FACETS.priorities,
+    },
+  };
 }
 
 // ── presentation helpers ───────────────────────────────────────────────

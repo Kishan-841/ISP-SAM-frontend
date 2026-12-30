@@ -1,7 +1,7 @@
 /**
  * The presentation rules that are easy to get wrong, and were.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   degradedFor,
   isProlonged,
@@ -85,5 +85,27 @@ describe('exposure', () => {
     expect(
       isProlonged(row({ state: 'ended', nowState: 'ok', degradedHours: 400 })),
     ).toBe(false);
+  });
+});
+
+describe('surviving a backend that is an older version', () => {
+  // The frontend deploys on push; the backend is pulled and rebuilt by
+  // hand. A successful response can therefore be missing a field this page
+  // needs — which is not a fetch failure, so no try/catch around the fetch
+  // sees it, and reading through it took down the whole route in production.
+  it('fills in facets and counts the old backend does not send', async () => {
+    const mod = await import('../services/degradations');
+    const api = await import('../services/api-client');
+    vi.spyOn(api, 'apiGet').mockResolvedValue({
+      degradations: [],
+      counts: { active: 1, down: 0, total: 1 },
+    } as never);
+
+    const res = await mod.getDegradations();
+    expect(res.facets.sams).toEqual([]);
+    expect(res.facets.priorities).toEqual([]);
+    expect(res.counts.unmatched).toBe(0);
+    expect(res.counts.active).toBe(1);
+    vi.restoreAllMocks();
   });
 });
